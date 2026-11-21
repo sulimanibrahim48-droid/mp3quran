@@ -6,6 +6,8 @@ import Footer from "@/components/Footer";
 import { useTheme } from "@/hooks/useTheme";
 import { JUZ_START_PAGES, TOTAL_PAGES, clampPage, mushafPageUrl, surahForPage } from "@/lib/mushaf";
 
+import { type AyahTiming, type TimingRead, firstTimingOnPage, normalizeAudioFolder, timingAt, timingPage } from "@/lib/ayahTiming";
+
 const API = "https://mp3quran.net/api/v3";
 const BOOKMARK_KEY = "mushaf-bookmark";
 
@@ -29,6 +31,15 @@ const Mushaf = () => {
   const [bookmark, setBookmark] = useState<number>(Number(localStorage.getItem(BOOKMARK_KEY)) || 0);
   const [loaded, setLoaded] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [audioSurah, setAudioSurah] = useState<number | null>(null);
+  const [timingReads, setTimingReads] = useState<TimingRead[]>([]);
+  const [timings, setTimings] = useState<AyahTiming[]>([]);
+  const [syncState, setSyncState] = useState<"loading" | "ready" | "unavailable">("loading");
+  const [activeAyah, setActiveAyah] = useState<number | null>(null);
+  const [audioError, setAudioError] = useState("");
+  const resumeRef = useRef(false);
+  const seekRef = useRef<number | null>(null);
+  const requestedPage = useRef(page);
   const audioRef = useRef<HTMLAudioElement>(null);
   const touchX = useRef(0);
   const pinchDist = useRef(0);
@@ -48,7 +59,11 @@ const Mushaf = () => {
     }
   }, [listen, reciters.length]);
 
-  useEffect(() => { setLoaded(false); }, [page]);
+  useEffect(() => {
+    fetch(`${API}/ayat_timing/reads`).then((r) => r.json()).then((d) => setTimingReads(Array.isArray(d) ? d : [])).catch(() => {});
+  }, []);
+
+  useEffect(() => { setLoaded(false); viewRef.current?.scrollTo(0, 0); }, [page]);
 
   const currentSura = useMemo(() => surahForPage(suwar, page), [suwar, page]);
   const currentJuz = useMemo(() => {
@@ -58,37 +73,98 @@ const Mushaf = () => {
   }, [page]);
 
   const options = useMemo(() => {
-    if (!currentSura) return [];
+    const surahId = audioSurah ?? currentSura?.id;
+    if (!surahId) return [];
     return reciters.flatMap((r) =>
       r.moshaf
-        .filter((m) => m.surah_list.split(",").map(Number).includes(currentSura.id))
+        .filter((m) => m.surah_list.split(",").map(Number).includes(surahId))
         .map((m) => ({ key: `${r.id}-${m.id}`, label: r.moshaf.length > 1 ? `${r.name} - ${m.name}` : r.name, server: m.server }))
     );
-  }, [reciters, currentSura]);
+  }, [reciters, currentSura, audioSurah]);
 
-  const audioUrl = useMemo(() => {
-    const opt = options.find((o) => o.key === reciterKey);
-    return opt && currentSura ? `${opt.server}${String(currentSura.id).padStart(3, "0")}.mp3` : "";
-  }, [options, reciterKey, currentSura]);
+  const selectedOption = options.find((o) => o.key === reciterKey);
+  const timingRead = timingReads.find((r) => selectedOption && normalizeAudioFolder(r.folder_url) === normalizeAudioFolder(selectedOption.server));
+  const audioUrl = selectedOption && audioSurah ? `${selectedOption.server}${String(audioSurah).padStart(3, "0")}.mp3` : "";
 
-  // keep audio source in sync with the surah of the current page
+  // Automatic page turns must not change the recording or restart its clock.
   useEffect(() => {
     const a = audioRef.current;
     if (!a) return;
-    if (!audioUrl) { a.pause(); a.removeAttribute("src"); setPlaying(false); return; }
-    if (a.src !== audioUrl) {
-      const wasPlaying = playing;
+    const controller = new AbortController();
+    a.pause();
+    a.removeAttribute("src");
+    setPlaying(false);
+    setActiveAyah(null);
+    setTimings([]);
+    setAudioError("");
+    seekRef.current = null;
+    if (!listen || !audioUrl || !audioSurah) { resumeRef.current = false; return; }
+    setSyncState("loading");
+    const prepare = async () => {
+      let rows: AyahTiming[] = [];
+      try {
+        if (timingRead) {
+          const response = await fetch(`${API}/ayat_timing?surah=${audioSurah}&read=${timingRead.id}`, { signal: controller.signal });
+          if (!response.ok) throw new Error("Timing unavailable");
+          const data = await response.json();
+          if (Array.isArray(data)) rows = data.filter((t: AyahTiming) => Number.isFinite(t.start_time) && Number.isFinite(t.end_time));
+        }
+      } catch { /* Listening remains available when exact timings are missing. */ }
+      if (controller.signal.aborted) return;
+      setTimings(rows);
+      setSyncState(rows.some((t) => timingPage(t)) ? "ready" : "unavailable");
+      const first = firstTimingOnPage(rows, requestedPage.current);
+      seekRef.current = first ? first.start_time / 1000 : 0;
       a.src = audioUrl;
-      if (wasPlaying) a.play().catch(() => setPlaying(false));
+      a.load();
+    };
+    void prepare();
+    return () => controller.abort();
+  }, [audioUrl, audioSurah, listen, timingRead?.id]);
+
+  const go = (p: number, surahId?: number) => {
+    const target = clampPage(p);
+    setPage(target);
+    requestedPage.current = target;
+    if (!listen) return;
+    const first = firstTimingOnPage(timings, target);
+    if (first && (!surahId || surahId === audioSurah)) {
+      if (audioRef.current) audioRef.current.currentTime = first.start_time / 1000;
+      setActiveAyah(first.ayah);
+    } else {
+      resumeRef.current = playing;
+      setAudioSurah(surahId ?? surahForPage(suwar, target)?.id ?? null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioUrl]);
+  };
 
-  useEffect(() => {
-    if (!listen) { audioRef.current?.pause(); setPlaying(false); }
-  }, [listen]);
+  const followAudio = () => {
+    const a = audioRef.current;
+    if (!a || !listen || seekRef.current !== null) return;
+    const active = timingAt(timings, a.currentTime);
+    setActiveAyah(active && active.ayah > 0 ? active.ayah : null);
+    const target = active ? timingPage(active) : undefined;
+    if (target) setPage(target);
+  };
 
-  const go = (p: number) => setPage(clampPage(p));
+  const audioReady = () => {
+    const a = audioRef.current;
+    if (!a) return;
+    if (seekRef.current !== null) { a.currentTime = seekRef.current; seekRef.current = null; }
+    if (resumeRef.current) {
+      resumeRef.current = false;
+      a.play().catch(() => { setPlaying(false); setAudioError("تعذر تشغيل التلاوة، حاول مرة أخرى."); });
+    }
+  };
+
+  const finishSurah = () => {
+    setPlaying(false);
+    const nextSurah = suwar.find((s) => s.id === (audioSurah ?? 114) + 1);
+    if (!nextSurah) return;
+    resumeRef.current = true;
+    requestedPage.current = nextSurah.start_page;
+    setPage(nextSurah.start_page);
+    setAudioSurah(nextSurah.id);
+  };
   // RTL book: "next" moves forward in page numbers
   const next = () => go(page + 1);
   const prev = () => go(page - 1);
@@ -130,8 +206,8 @@ const Mushaf = () => {
 
   const togglePlay = () => {
     const a = audioRef.current;
-    if (!a || !audioUrl) return;
-    if (a.paused) a.play().then(() => setPlaying(true)).catch(() => {});
+    if (!a || !audioUrl || syncState === "loading") return;
+    if (a.paused) { setAudioError(""); a.play().then(() => setPlaying(true)).catch(() => setAudioError("تعذر تشغيل التلاوة، حاول مرة أخرى.")); }
     else { a.pause(); setPlaying(false); }
   };
 
@@ -160,17 +236,17 @@ const Mushaf = () => {
       <main className="flex-1 px-4 py-5 max-w-3xl w-full mx-auto space-y-4">
         {/* Mode */}
         <div className="grid grid-cols-2 gap-2 bg-muted p-1 rounded-2xl">
-          <button onClick={() => setListen(false)} className={`flex items-center justify-center gap-2 h-11 rounded-xl text-sm font-bold transition ${!listen ? "bg-card text-foreground shadow" : "text-muted-foreground"}`}>
+          <Button variant="ghost" onClick={() => setListen(false)} className={`flex items-center justify-center gap-2 h-11 rounded-xl text-sm font-bold transition ${!listen ? "bg-card text-foreground shadow" : "text-muted-foreground"}`}>
             <BookOpen className="w-4 h-4" /> قراءة فقط
-          </button>
-          <button onClick={() => setListen(true)} className={`flex items-center justify-center gap-2 h-11 rounded-xl text-sm font-bold transition ${listen ? "bg-card text-foreground shadow" : "text-muted-foreground"}`}>
+          </Button>
+          <Button variant="ghost" onClick={() => { requestedPage.current = page; setAudioSurah(currentSura?.id ?? null); setListen(true); }} className={`flex items-center justify-center gap-2 h-11 rounded-xl text-sm font-bold transition ${listen ? "bg-card text-foreground shadow" : "text-muted-foreground"}`}>
             <Headphones className="w-4 h-4" /> قراءة مع الاستماع
-          </button>
+          </Button>
         </div>
 
         {/* Navigation */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <select aria-label="السورة" className={selectCls} value={currentSura?.id ?? ""} onChange={(e) => { const s = suwar.find((x) => x.id === Number(e.target.value)); if (s) go(s.start_page); }}>
+          <select aria-label="السورة" className={selectCls} value={currentSura?.id ?? ""} onChange={(e) => { const s = suwar.find((x) => x.id === Number(e.target.value)); if (s) go(s.start_page, s.id); }}>
             {suwar.map((s) => <option key={s.id} value={s.id}>{s.id}. سورة {s.name}</option>)}
           </select>
           <select aria-label="الجزء" className={selectCls} value={currentJuz} onChange={(e) => go(JUZ_START_PAGES[Number(e.target.value) - 1])}>
@@ -181,25 +257,30 @@ const Mushaf = () => {
 
         {listen && (
           <div className="bg-card border border-border rounded-2xl p-3 flex items-center gap-3">
-            <Button size="icon" onClick={togglePlay} disabled={!audioUrl} className="rounded-full shrink-0 bg-[hsl(var(--emerald))] hover:bg-[hsl(var(--emerald))]/90 text-white" aria-label={playing ? "إيقاف" : "تشغيل"}>
+            <Button size="icon" onClick={togglePlay} disabled={!audioUrl || syncState === "loading"} className="rounded-full shrink-0 bg-[hsl(var(--emerald))] hover:bg-[hsl(var(--emerald))]/90 text-white" aria-label={playing ? "إيقاف" : "تشغيل"}>
               {playing ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
             </Button>
-            <select aria-label="القارئ" className={selectCls} value={reciterKey} onChange={(e) => setReciterKey(e.target.value)}>
+            <select aria-label="القارئ" className={selectCls} value={reciterKey} onChange={(e) => { resumeRef.current = playing; requestedPage.current = page; setReciterKey(e.target.value); }}>
               <option value="">{options.length ? "اختر القارئ" : "جاري تحميل القراء..."}</option>
               {options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
             </select>
-            <audio ref={audioRef} onEnded={() => setPlaying(false)} onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} />
+
           </div>
         )}
+
+        <audio ref={audioRef} onLoadedMetadata={audioReady} onTimeUpdate={followAudio} onSeeked={followAudio} onEnded={finishSurah} onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} onError={() => { setPlaying(false); setAudioError("تعذر تحميل التلاوة، تحقق من اتصال الإنترنت."); }} />
+        {listen && reciterKey && <div role="status" className="text-center text-sm text-muted-foreground">
+          {audioError || (syncState === "loading" ? "جاري تحميل توقيت الآيات..." : syncState === "unavailable" ? "توقيت الآيات غير متاح لهذه التلاوة؛ تقليب الصفحات يدوي." : activeAyah ? `سورة ${suwar.find((s) => s.id === audioSurah)?.name ?? ""} · الآية ${activeAyah}` : "")}
+        </div>}
 
         {/* Zoom controls */}
         <div className="flex items-center justify-center gap-2">
           <Button variant="outline" size="icon" onClick={zoomOut} disabled={zoom <= ZOOM_MIN} className="rounded-full" aria-label="تصغير">
             <ZoomOut className="w-5 h-5" />
           </Button>
-          <button onClick={() => setZoom(1)} className="min-w-[64px] h-9 px-2 rounded-xl border border-border bg-card text-sm font-bold text-foreground" aria-label="إعادة الحجم الطبيعي">
+          <Button variant="outline" onClick={() => setZoom(1)} className="min-w-[64px] h-9 px-2 rounded-xl border border-border bg-card text-sm font-bold text-foreground" aria-label="إعادة الحجم الطبيعي">
             {Math.round(zoom * 100)}٪
-          </button>
+          </Button>
           <Button variant="outline" size="icon" onClick={zoomIn} disabled={zoom >= ZOOM_MAX} className="rounded-full" aria-label="تكبير">
             <ZoomIn className="w-5 h-5" />
           </Button>
