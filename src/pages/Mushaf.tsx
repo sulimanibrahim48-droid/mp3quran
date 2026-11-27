@@ -3,10 +3,11 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChevronLeft, ChevronRight, BookOpen, Headphones, Bookmark, Play, Pause, Maximize, Moon, Sun, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Footer from "@/components/Footer";
+import MushafAyahPage from "@/components/MushafAyahPage";
 import { useTheme } from "@/hooks/useTheme";
 import { JUZ_START_PAGES, TOTAL_PAGES, clampPage, initialReadingPage, saveReadingPage, mushafPageUrl, surahForPage } from "@/lib/mushaf";
 
-import { type AyahTiming, type TimingRead, firstTimingOnPage, normalizeAudioFolder, timingAt, timingPage } from "@/lib/ayahTiming";
+import { type AyahTiming, type TimingRead, ayahHighlight, firstTimingOnPage, normalizeAudioFolder, timingAt, timingPage } from "@/lib/ayahTiming";
 
 const API = "https://mp3quran.net/api/v3";
 const BOOKMARK_KEY = "mushaf-bookmark";
@@ -86,6 +87,8 @@ const Mushaf = () => {
   const selectedOption = options.find((o) => o.key === reciterKey);
   const timingRead = timingReads.find((r) => selectedOption && normalizeAudioFolder(r.folder_url) === normalizeAudioFolder(selectedOption.server));
   const audioUrl = selectedOption && audioSurah ? `${selectedOption.server}${String(audioSurah).padStart(3, "0")}.mp3` : "";
+  const highlightPoints = listen ? ayahHighlight(timings, activeAyah, page) : undefined;
+  const vectorPage = listen && timings.some((t) => ayahHighlight([t], t.ayah, page));
 
   // Automatic page turns must not change the recording or restart its clock.
   useEffect(() => {
@@ -303,14 +306,14 @@ const Mushaf = () => {
             className="relative"
             style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%`, minWidth: "100%", minHeight: "100%" }}
           >
-            <img
+            {vectorPage ? <MushafAyahPage key={page} page={page} points={highlightPoints} onLoad={() => setLoaded(true)} /> : <img
               key={page}
               src={mushafPageUrl(page)}
               alt={`صفحة ${page} من المصحف الشريف`}
               onLoad={() => setLoaded(true)}
               draggable={false}
               className={`absolute inset-0 w-full h-full object-contain scale-[1.06] transition-opacity ${loaded ? "opacity-100" : "opacity-0"}`}
-            />
+            />}
           </div>
           {/* preload neighbours */}
           {page < TOTAL_PAGES && <link rel="prefetch" href={mushafPageUrl(page + 1)} />}

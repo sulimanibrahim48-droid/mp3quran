@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstTimingOnPage, normalizeAudioFolder, timingAt, timingPage, type AyahTiming } from "@/lib/ayahTiming";
+import { ayahHighlight, firstTimingOnPage, normalizeAudioFolder, timingAt, timingPage, type AyahTiming } from "@/lib/ayahTiming";
 
 const rows: AyahTiming[] = [
   { ayah: 0, start_time: 0, end_time: 5587, page: null },
@@ -8,6 +8,20 @@ const rows: AyahTiming[] = [
 ];
 
 describe("precise mushaf audio synchronization", () => {
+  it("moves the highlight to the currently heard ayah at its timing boundary", () => {
+    const highlighted = rows.map((r, i) => ({ ...r, polygon: i === 1 ? "10,10 30,10 30,20" : "40,40 60,40 60,50" }));
+    expect(ayahHighlight(highlighted, timingAt(highlighted, 12.657)?.ayah ?? null, 2)).toBe("10,10 30,10 30,20");
+    expect(ayahHighlight(highlighted, timingAt(highlighted, 12.658)?.ayah ?? null, 3)).toBe("40,40 60,40 60,50");
+  });
+  it("never highlights another page or an introduction", () => {
+    const highlighted = rows.map((r) => ({ ...r, polygon: "10,10 30,10 30,20" }));
+    expect(ayahHighlight(highlighted, 1, 3)).toBeUndefined();
+    expect(ayahHighlight(highlighted, 0, 2)).toBeUndefined();
+    expect(ayahHighlight(rows, 1, 2)).toBeUndefined();
+  });
+  it("rejects invalid highlight coordinates", () => {
+    expect(ayahHighlight([{ ...rows[1], polygon: "10,10 NaN,10 30,20" }], 1, 2)).toBeUndefined();
+  });
   it("turns to the next ayah's page at its exact start, not before", () => {
     const before = timingAt(rows, 12.657);
     const after = timingAt(rows, 12.658);

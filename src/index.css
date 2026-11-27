@@ -49,6 +49,8 @@
     --gold-light: 45 60% 92%;
     --emerald: 153 40% 18%;
     --emerald-light: 153 30% 35%;
+    --mushaf-paper: 0 0% 100%;
+    --ayah-highlight: 52 100% 50%;
   }
 
   .dark {
@@ -126,4 +128,13 @@
 /* Audio player styling */
 audio::-webkit-media-controls-panel {
   background: hsl(var(--card));
+}
+
+.mushaf-ayah-paper {
+  background: hsl(var(--mushaf-paper));
+}
+
+.mushaf-ayah-highlight {
+  fill: hsl(var(--ayah-highlight) / 0.4);
+  mix-blend-mode: multiply;
 }

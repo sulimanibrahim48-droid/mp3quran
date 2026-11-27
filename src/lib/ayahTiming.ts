@@ -10,6 +10,7 @@ export interface AyahTiming {
   start_time: number;
   end_time: number;
   page: string | null;
+  polygon?: string | null;
 }
 
 export const normalizeAudioFolder = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/+$/, "").toLowerCase();
@@ -27,4 +28,17 @@ export function timingAt(timings: AyahTiming[], seconds: number): AyahTiming | u
 
 export function firstTimingOnPage(timings: AyahTiming[], page: number): AyahTiming | undefined {
   return timings.find((t) => t.ayah > 0 && timingPage(t) === page);
+}
+
+/** Coordinates belong to the API's vector page, not the decorative JPG. */
+export function ayahHighlight(timings: AyahTiming[], ayah: number | null, page: number): string | undefined {
+  if (!ayah || ayah < 1) return undefined;
+  const polygon = timings.find((t) => t.ayah === ayah && timingPage(t) === page)?.polygon?.trim();
+  if (!polygon) return undefined;
+  const points = polygon.split(/\s+/);
+  if (points.length < 3 || !points.every((point) => {
+    const pair = point.split(",");
+    return pair.length === 2 && pair.every((n) => n.trim() !== "" && Number.isFinite(Number(n)) && Number(n) >= 0);
+  })) return undefined;
+  return polygon;
 }
