@@ -51,6 +51,7 @@
     --emerald-light: 153 30% 35%;
     --mushaf-paper: 0 0% 100%;
     --ayah-highlight: 52 100% 50%;
+    --mushaf-marker: 0 0% 35%;
   }
 
   .dark {
@@ -137,4 +138,9 @@ audio::-webkit-media-controls-panel {
 .mushaf-ayah-highlight {
   fill: hsl(var(--ayah-highlight) / 0.4);
   mix-blend-mode: multiply;
+}
+
+.mushaf-ayah-marker {
+  fill: none;
+  stroke: hsl(var(--mushaf-marker));
 }
