@@ -4,7 +4,7 @@ import { ArrowRight, ChevronLeft, ChevronRight, BookOpen, Headphones, Bookmark, 
 import { Button } from "@/components/ui/button";
 import Footer from "@/components/Footer";
 import { useTheme } from "@/hooks/useTheme";
-import { JUZ_START_PAGES, TOTAL_PAGES, clampPage, mushafPageUrl, surahForPage } from "@/lib/mushaf";
+import { JUZ_START_PAGES, TOTAL_PAGES, clampPage, initialReadingPage, saveReadingPage, mushafPageUrl, surahForPage } from "@/lib/mushaf";
 
 import { type AyahTiming, type TimingRead, firstTimingOnPage, normalizeAudioFolder, timingAt, timingPage } from "@/lib/ayahTiming";
 
@@ -21,8 +21,7 @@ const Mushaf = () => {
   const navigate = useNavigate();
   const { isDark, toggle: toggleTheme } = useTheme();
   const [params] = useSearchParams();
-  const initial = Number(params.get("page")) || Number(localStorage.getItem(BOOKMARK_KEY)) || 1;
-  const [page, setPage] = useState(clampPage(initial));
+  const [page, setPage] = useState(() => initialReadingPage(params.get("page")));
   const [suwar, setSuwar] = useState<Sura[]>([]);
   const [reciters, setReciters] = useState<Reciter[]>([]);
   const [listen, setListen] = useState(false);
@@ -64,6 +63,8 @@ const Mushaf = () => {
   }, []);
 
   useEffect(() => { setLoaded(false); viewRef.current?.scrollTo(0, 0); }, [page]);
+
+  useEffect(() => { saveReadingPage(page); }, [page]);
 
   const currentSura = useMemo(() => surahForPage(suwar, page), [suwar, page]);
   const currentJuz = useMemo(() => {

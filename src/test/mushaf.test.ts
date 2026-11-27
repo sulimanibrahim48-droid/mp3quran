@@ -1,7 +1,32 @@
-import { describe, it, expect } from "vitest";
-import { clampPage, surahForPage, JUZ_START_PAGES, mushafPageUrl } from "@/lib/mushaf";
+import { beforeEach, describe, it, expect } from "vitest";
+import { clampPage, initialReadingPage, saveReadingPage, surahForPage, JUZ_START_PAGES, mushafPageUrl } from "@/lib/mushaf";
 
 describe("mushaf", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("resumes the last reading page after reopening", () => {
+    saveReadingPage(50);
+    expect(initialReadingPage(null)).toBe(50);
+    saveReadingPage(51);
+    expect(initialReadingPage(null)).toBe(51);
+  });
+
+  it("keeps the manually saved bookmark separate from the last page", () => {
+    localStorage.setItem("mushaf-bookmark", "22");
+    saveReadingPage(50);
+    expect(localStorage.getItem("mushaf-bookmark")).toBe("22");
+    expect(initialReadingPage(null)).toBe(50);
+  });
+
+  it("opens explicit page links instead of the last page", () => {
+    saveReadingPage(50);
+    expect(initialReadingPage("2")).toBe(2);
+  });
+
+  it("resumes an existing bookmark when no last page has been saved", () => {
+    localStorage.setItem("mushaf-bookmark", "22");
+    expect(initialReadingPage(null)).toBe(22);
+  });
   it("clamps pages to 1..604", () => {
     expect(clampPage(0)).toBe(1);
     expect(clampPage(700)).toBe(604);
