@@ -80,9 +80,14 @@ const Mushaf = () => {
     return reciters.flatMap((r) =>
       r.moshaf
         .filter((m) => m.surah_list.split(",").map(Number).includes(surahId))
-        .map((m) => ({ key: `${r.id}-${m.id}`, label: r.moshaf.length > 1 ? `${r.name} - ${m.name}` : r.name, server: m.server }))
+        .map((m) => ({
+          key: `${r.id}-${m.id}`,
+          label: r.moshaf.length > 1 ? `${r.name} - ${m.name}` : r.name,
+          server: m.server,
+          synced: timingReads.some((t) => normalizeAudioFolder(t.folder_url) === normalizeAudioFolder(m.server)),
+        }))
     );
-  }, [reciters, currentSura, audioSurah]);
+  }, [reciters, currentSura, audioSurah, timingReads]);
 
   const selectedOption = options.find((o) => o.key === reciterKey);
   const timingRead = timingReads.find((r) => selectedOption && normalizeAudioFolder(r.folder_url) === normalizeAudioFolder(selectedOption.server));
@@ -266,7 +271,12 @@ const Mushaf = () => {
             </Button>
             <select aria-label="القارئ" className={selectCls} value={reciterKey} onChange={(e) => { resumeRef.current = playing; requestedPage.current = page; setReciterKey(e.target.value); }}>
               <option value="">{options.length ? "اختر القارئ" : "جاري تحميل القراء..."}</option>
-              {options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+              {options.some((o) => o.synced) && <optgroup label="مع تظليل الآية المسموعة">
+                {options.filter((o) => o.synced).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+              </optgroup>}
+              {options.some((o) => !o.synced) && <optgroup label="بدون تظليل">
+                {options.filter((o) => !o.synced).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+              </optgroup>}
             </select>
 
           </div>
@@ -274,7 +284,7 @@ const Mushaf = () => {
 
         <audio ref={audioRef} onLoadedMetadata={audioReady} onTimeUpdate={followAudio} onSeeked={followAudio} onEnded={finishSurah} onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} onError={() => { setPlaying(false); setAudioError("تعذر تحميل التلاوة، تحقق من اتصال الإنترنت."); }} />
         {listen && reciterKey && <div role="status" className="text-center text-sm text-muted-foreground">
-          {audioError || (syncState === "loading" ? "جاري تحميل توقيت الآيات..." : syncState === "unavailable" ? "توقيت الآيات غير متاح لهذه التلاوة؛ تقليب الصفحات يدوي." : activeAyah ? `سورة ${suwar.find((s) => s.id === audioSurah)?.name ?? ""} · الآية ${activeAyah}` : "")}
+          {audioError || (syncState === "loading" ? "جاري تحميل توقيت الآيات..." : syncState === "unavailable" ? "التظليل غير متاح لهذا القارئ؛ اختر قارئًا من قائمة «مع تظليل الآية المسموعة»." : activeAyah ? `سورة ${suwar.find((s) => s.id === audioSurah)?.name ?? ""} · الآية ${activeAyah}` : "")}
         </div>}
 
         {/* Zoom controls */}
