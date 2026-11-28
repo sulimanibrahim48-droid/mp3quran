@@ -133,11 +133,16 @@ audio::-webkit-media-controls-panel {
 
 .mushaf-ayah-paper {
   background: hsl(var(--mushaf-paper));
+  isolation: isolate;
+}
+
+/* Blend the entire highlight layer with the page, independently of numeral frames. */
+.mushaf-ayah-highlight-layer {
+  mix-blend-mode: multiply;
 }
 
 .mushaf-ayah-highlight {
   fill: hsl(var(--ayah-highlight) / 0.4);
-  mix-blend-mode: multiply;
 }
 
 .mushaf-ayah-marker {

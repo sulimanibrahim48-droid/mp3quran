@@ -51,8 +51,10 @@ export default function MushafAyahPage({ page, points, onLoad }: Props) {
   return <div className="absolute inset-0 mushaf-ayah-paper">
     <img src={url} alt={`صفحة ${page} من المصحف الشريف`} onLoad={onLoad} onError={() => setFailedUrl(url)}
       draggable={false} className="absolute inset-0 w-full h-full object-contain" />
+    {points && <svg viewBox={vector.viewBox} aria-hidden="true" className="absolute inset-0 w-full h-full pointer-events-none mushaf-ayah-highlight-layer">
+      <polygon points={points} className="mushaf-ayah-highlight" />
+    </svg>}
     <svg viewBox={vector.viewBox} aria-hidden="true" className="absolute inset-0 w-full h-full pointer-events-none">
-      {points && <polygon points={points} className="mushaf-ayah-highlight" />}
       {vector.markers.map((marker, i) => <g key={i} transform={`translate(${marker.x} ${marker.y})`} className="mushaf-ayah-marker">
         <polygon points={markerOutline} strokeWidth="0.65" />
         <circle r="6.8" strokeWidth="0.35" />
