@@ -254,8 +254,8 @@ const Mushaf = () => {
         </div>
 
         {/* Navigation */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <select aria-label="السورة" className={selectCls} value={currentSura?.id ?? ""} onChange={(e) => { const s = suwar.find((x) => x.id === Number(e.target.value)); if (s) go(s.start_page, s.id); }}>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <select aria-label="السورة" className={`${selectCls} col-span-2 sm:col-span-1`} value={currentSura?.id ?? ""} onChange={(e) => { const s = suwar.find((x) => x.id === Number(e.target.value)); if (s) go(s.start_page, s.id); }}>
             {suwar.map((s) => <option key={s.id} value={s.id}>{s.id}. سورة {s.name}</option>)}
           </select>
           <select aria-label="الجزء" className={selectCls} value={currentJuz} onChange={(e) => go(JUZ_START_PAGES[Number(e.target.value) - 1])}>
